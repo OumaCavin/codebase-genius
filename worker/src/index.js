@@ -11,6 +11,8 @@ import { analyzeRepository } from "./analysis.js";
 import { buildHtml, buildMarkdown } from "./documentation.js";
 import { ARCHITECTURE_DIAGRAMS } from "./diagrams.js";
 
+export { WorkflowStore } from "./workflow-store.js";
+
 const SERVICE_NAME = "codebase-genius-api";
 const SERVICE_VERSION = "2.1.0";
 
@@ -59,6 +61,108 @@ function rememberWorkflow(workflow) {
   while (workflows.size > MAX_CACHED_WORKFLOWS) {
     const oldest = workflows.keys().next().value;
     workflows.delete(oldest);
+  }
+}
+
+/**
+ * Reduce a workflow to the payload that is stored durably.
+ */
+function serializeWorkflow(workflow) {
+  const analysis = workflow.analysis || {};
+  return {
+    workflow_id: workflow.workflow_id,
+    status: workflow.status,
+    progress: workflow.progress ?? 0,
+    current_step: workflow.current_step,
+    repository_url: workflow.repository_url,
+    platform: workflow.platform || analysis.platform || "",
+    branch: workflow.branch || analysis.branch || "",
+    created_at: workflow.created_at,
+    completed_at: workflow.completed_at || "",
+    duration_ms: workflow.duration_ms ?? 0,
+    error_message: workflow.error_message || null,
+    analysis: {
+      name: analysis.name || "",
+      url: analysis.url || "",
+      platform: analysis.platform || "",
+      owner: analysis.owner || "",
+      branch: analysis.branch || "",
+      metrics: analysis.metrics || {},
+      metadata: analysis.metadata || {},
+      languages: analysis.languages || [],
+      frameworks: analysis.frameworks || [],
+    },
+    formats: workflow.formats || { markdown: "", html: "" },
+    warnings: analysis.warnings || [],
+  };
+}
+
+/**
+ * Persist a workflow in the durable object.
+ *
+ * The in-memory cache always holds the workflow as well, so a missing or
+ * failing durable object only removes the cross request guarantee.
+ */
+async function persistWorkflow(env, workflow) {
+  rememberWorkflow(workflow);
+
+  const namespace = env?.WORKFLOW_STORE;
+  if (!namespace) {
+    return false;
+  }
+
+  try {
+    const stub = namespace.get(namespace.idFromName(workflow.workflow_id));
+    await stub.fetch("https://workflow.internal/store", {
+      method: "PUT",
+      body: JSON.stringify(serializeWorkflow(workflow)),
+    });
+    return true;
+  } catch (error) {
+    console.warn("The durable workflow store is unavailable:", error?.message);
+    return false;
+  }
+}
+
+/**
+ * Read a workflow from the durable object, falling back to the cache.
+ */
+async function readWorkflow(env, workflowId) {
+  const namespace = env?.WORKFLOW_STORE;
+
+  if (namespace) {
+    try {
+      const stub = namespace.get(namespace.idFromName(workflowId));
+      const response = await stub.fetch(`https://workflow.internal/${workflowId}`);
+      if (response.ok) {
+        return await response.json();
+      }
+    } catch (error) {
+      console.warn("The durable workflow store is unavailable:", error?.message);
+    }
+  }
+
+  return workflows.get(workflowId) || null;
+}
+
+/**
+ * Remove a workflow from the durable object and the cache.
+ */
+async function removeWorkflow(env, workflowId) {
+  workflows.delete(workflowId);
+
+  const namespace = env?.WORKFLOW_STORE;
+  if (!namespace) {
+    return false;
+  }
+
+  try {
+    const stub = namespace.get(namespace.idFromName(workflowId));
+    await stub.fetch(`https://workflow.internal/${workflowId}`, { method: "DELETE" });
+    return true;
+  } catch (error) {
+    console.warn("The durable workflow store is unavailable:", error?.message);
+    return false;
   }
 }
 
@@ -157,7 +261,7 @@ async function handleAnalyze(request, env) {
       analysis,
       formats: { markdown, html },
     };
-    rememberWorkflow(workflow);
+    await persistWorkflow(env, workflow);
 
     return json({
       success: true,
@@ -206,7 +310,7 @@ async function handleAnalyze(request, env) {
       created_at: new Date(startedAt).toISOString(),
       completed_at: new Date().toISOString(),
     };
-    rememberWorkflow(workflow);
+    await persistWorkflow(env, workflow);
     return errorResponse(message, 502);
   }
 }
@@ -220,7 +324,7 @@ async function handleDownload(request, env, workflowId, url) {
     return proxied;
   }
 
-  const workflow = workflows.get(workflowId);
+  const workflow = await readWorkflow(env, workflowId);
   if (!workflow || workflow.status !== "completed") {
     return errorResponse("Workflow not found or not completed.", 404);
   }
@@ -314,7 +418,7 @@ export default {
         if (proxied) {
           return proxied;
         }
-        const workflow = workflows.get(workflowId);
+        const workflow = await readWorkflow(env, workflowId);
         if (!workflow) {
           return errorResponse("Workflow not found.", 404);
         }
@@ -352,8 +456,13 @@ export default {
 
       const workflowMatch = path.match(/^\/api\/workflows\/([^/]+)$/);
       if (workflowMatch && request.method === "DELETE") {
-        const removed = workflows.delete(workflowMatch[1]);
-        return json({ success: removed, message: removed ? "Workflow deleted." : "Workflow not found." });
+        const workflowId = workflowMatch[1];
+        const existed = Boolean(await readWorkflow(env, workflowId));
+        await removeWorkflow(env, workflowId);
+        return json({
+          success: existed,
+          message: existed ? "Workflow deleted." : "Workflow not found.",
+        });
       }
 
       return errorResponse(`No route matches ${request.method} ${path}.`, 404);

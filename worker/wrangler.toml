@@ -15,6 +15,16 @@ directory = "./public"
 binding = "ASSETS"
 run_worker_first = false
 
+# The workflows are stored in a durable object so the status and download
+# endpoints keep working across worker isolates.
+[[durable_objects.bindings]]
+name = "WORKFLOW_STORE"
+class_name = "WorkflowStore"
+
+[[migrations]]
+tag = "v1"
+new_classes = ["WorkflowStore"]
+
 [observability]
 enabled = true
 
