@@ -7,9 +7,20 @@ import pathlib
 import re
 import typing
 import collections
-import jinja2
-from graphviz import Digraph
 from typing import Dict, List, Optional, Any, Union
+
+import jinja2
+
+# Graphviz is optional: the Python package is easy to install but rendering a
+# diagram also needs the Graphviz ``dot`` executable on the host. When either
+# is missing the agent still produces documentation, just without diagrams.
+try:
+    from graphviz import Digraph
+    GRAPHVIZ_AVAILABLE = True
+except ImportError:
+    GRAPHVIZ_AVAILABLE = False
+    Digraph = None
+    print("Warning: graphviz not available. Diagrams will be skipped.")
 
 ## Configuration Class
 class DocGenieConfig:
@@ -73,14 +84,24 @@ class DocGenieAgent:
         """Initialize documentation generation configuration"""
         print("[DocGenie] Initializing documentation generation configuration...")
         
-        # Load configuration from config/config.json if exists
-        config_path = "./config/config.json"
-        if pathlib.Path(config_path).exists():
+        # Load configuration from the agent's own config/config.json if it exists.
+        # The path is resolved relative to this file so the agent behaves the
+        # same no matter which working directory the process was started from.
+        agent_root = pathlib.Path(__file__).resolve().parent
+        config_path = agent_root / "config" / "config.json"
+        if config_path.exists():
             with open(config_path) as f:
                 user_config = json.load(f)
-            
+
             self.config.template_dir = user_config.get("template_dir", self.config.template_dir)
-            self.config.output_dir = user_config.get("output_dir", self.config.output_dir)
+            # An absolute output directory chosen by the caller always wins so
+            # the API can write artefacts to a writable temporary location.
+            if not pathlib.Path(self.config.output_dir).is_absolute():
+                configured_output = user_config.get("output_dir", self.config.output_dir)
+                if pathlib.Path(configured_output).is_absolute():
+                    self.config.output_dir = configured_output
+                else:
+                    self.config.output_dir = str(agent_root / configured_output)
             self.config.diagram_enabled = user_config.get("diagram_enabled", self.config.diagram_enabled)
             self.config.diagram_format = user_config.get("diagram_format", self.config.diagram_format)
             self.config.citation_style = user_config.get("citation_style", self.config.citation_style)
@@ -271,6 +292,9 @@ class DocGenieAgent:
         if not self.config.diagram_enabled:
             print("[DocGenie] Diagram generation disabled")
             return ""
+        if not GRAPHVIZ_AVAILABLE:
+            print("[DocGenie] Graphviz unavailable, skipping architecture diagram")
+            return ""
         
         print("[DocGenie] Generating architecture diagram...")
         
@@ -319,7 +343,14 @@ class DocGenieAgent:
         
         # Render diagram
         diagram_path = f"{self.config.output_dir}/architecture_diagram"
-        diagram.render(diagram_path, format=self.config.diagram_format, cleanup=True)
+        try:
+            diagram.render(diagram_path, format=self.config.diagram_format, cleanup=True)
+        except (RuntimeError, OSError) as exc:
+            # The Graphviz ``dot`` executable may be missing even when the
+            # Python package is installed. Diagrams are a nice-to-have, so a
+            # rendering failure must not abort documentation generation.
+            print(f"[DocGenie] Architecture diagram skipped: {exc}")
+            return ""
         
         print(f"[DocGenie] Architecture diagram saved to {diagram_path}.{self.config.diagram_format}")
         return f"{diagram_path}.{self.config.diagram_format}"
@@ -328,6 +359,9 @@ class DocGenieAgent:
         """Generate call graph diagram"""
         if not self.config.diagram_enabled:
             print("[DocGenie] Call graph generation disabled")
+            return ""
+        if not GRAPHVIZ_AVAILABLE:
+            print("[DocGenie] Graphviz unavailable, skipping call graph")
             return ""
         
         print("[DocGenie] Generating call graph diagram...")
@@ -359,7 +393,11 @@ class DocGenieAgent:
         
         # Render call graph
         call_graph_path = f"{self.config.output_dir}/call_graph"
-        call_graph.render(call_graph_path, format=self.config.diagram_format, cleanup=True)
+        try:
+            call_graph.render(call_graph_path, format=self.config.diagram_format, cleanup=True)
+        except (RuntimeError, OSError) as exc:
+            print(f"[DocGenie] Call graph skipped: {exc}")
+            return ""
         
         print(f"[DocGenie] Call graph saved to {call_graph_path}.{self.config.diagram_format}")
         return f"{call_graph_path}.{self.config.diagram_format}"

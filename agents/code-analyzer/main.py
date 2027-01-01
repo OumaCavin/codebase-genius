@@ -8,7 +8,9 @@ except ImportError:
     TREE_SITTER_AVAILABLE = False
     print("Warning: Tree-sitter not available. Using fallback parsing methods.")
 
+import ast
 import pathlib
+import re
 import typing
 import datetime
 import json
@@ -1004,6 +1006,334 @@ class CodeAnalyzerAgent:
                 "error": f"Metrics calculation failed: {str(e)}"
             }
     
+# Source files that are scanned when building the code context graph.
+    CODE_EXTENSIONS = {
+        ".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".java", ".go",
+        ".rs", ".rb", ".php", ".cs", ".c", ".h", ".cpp", ".hpp", ".cc", ".swift",
+        ".kt", ".kts", ".scala", ".sh", ".bash", ".sql",
+    }
+
+    # Directories that never contain first-party source code.
+    IGNORED_DIRECTORIES = {
+        ".git", ".hg", ".svn", "node_modules", "__pycache__", ".venv", "venv",
+        "env", ".tox", ".mypy_cache", ".pytest_cache", ".ruff_cache", "dist",
+        "build", "out", "target", "vendor", "site-packages", ".next", ".nuxt",
+        "coverage", ".idea", ".vscode", ".gradle", ".terraform", ".cache",
+    }
+
+    # Declaration patterns per language. Each entry maps an entity type to a
+    # regular expression whose first group captures the declared name.
+    DECLARATION_PATTERNS = {
+        "javascript": [
+            ("class", re.compile(r"^\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)")),
+            ("function", re.compile(r"^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)")),
+            ("function", re.compile(r"^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)")),
+        ],
+        "java": [
+            ("class", re.compile(r"^\s*(?:public\s+|private\s+|protected\s+|static\s+|final\s+|abstract\s+)*class\s+([A-Za-z_][\w]*)")),
+            ("function", re.compile(r"^\s*(?:public|private|protected)\s+(?:static\s+)?(?:final\s+)?(?:synchronized\s+)?[\w<>\[\],.]+\s+([A-Za-z_][\w]*)\s*\(")),
+        ],
+        "go": [
+            ("function", re.compile(r"^\s*func\s+(?:\([^)]*\)\s*)?([A-Za-z_][\w]*)\s*\(")),
+            ("class", re.compile(r"^\s*type\s+([A-Za-z_][\w]*)\s+(?:struct|interface)\b")),
+        ],
+        "rust": [
+            ("function", re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+([A-Za-z_][\w]*)")),
+            ("class", re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:struct|enum|trait)\s+([A-Za-z_][\w]*)")),
+        ],
+        "php": [
+            ("class", re.compile(r"^\s*(?:abstract\s+|final\s+)?class\s+([A-Za-z_][\w]*)")),
+            ("function", re.compile(r"^\s*(?:public\s+|private\s+|protected\s+|static\s+|final\s+|abstract\s+)*function\s+([A-Za-z_][\w]*)")),
+        ],
+        "ruby": [
+            ("function", re.compile(r"^\s*def\s+(?:self\.)?([A-Za-z_][\w]*[?!=]?)")),
+            ("class", re.compile(r"^\s*class\s+([A-Za-z_][\w:]*)\s*(?:<|$)")),
+        ],
+        "csharp": [
+            ("class", re.compile(r"^\s*(?:public\s+|private\s+|protected\s+|internal\s+|static\s+|sealed\s+|abstract\s+|partial\s+)*class\s+([A-Za-z_][\w]*)")),
+            ("function", re.compile(r"^\s*(?:public|private|protected|internal)\s+(?:static\s+)?(?:async\s+)?[\w<>\[\]]+\s+([A-Za-z_][\w]*)\s*\(")),
+        ],
+        "c": [
+            ("function", re.compile(r"^[A-Za-z_][\w\s\*&:<>,]*\b([A-Za-z_][\w]*)\s*\([^;]*\)\s*\{?\s*$")),
+        ],
+        "shell": [
+            ("function", re.compile(r"^\s*(?:function\s+)?([A-Za-z_][\w-]*)\s*\(\s*\)\s*\{")),
+        ],
+    }
+
+    LANGUAGE_BY_EXTENSION = {
+        ".py": "python", ".js": "javascript", ".jsx": "javascript", ".mjs": "javascript",
+        ".cjs": "javascript", ".ts": "javascript", ".tsx": "javascript", ".java": "java",
+        ".go": "go", ".rs": "rust", ".rb": "ruby", ".php": "php", ".cs": "csharp",
+        ".c": "c", ".h": "c", ".cpp": "c", ".hpp": "c", ".cc": "c", ".swift": "swift",
+        ".kt": "kotlin", ".kts": "kotlin", ".scala": "scala", ".sh": "shell",
+        ".bash": "shell", ".sql": "sql",
+    }
+
+    def build_code_context_graph(self, repository_path: str) -> Dict[str, Any]:
+        """Build the Code Context Graph for a repository.
+
+        The graph is the contract between the Code Analyzer and the DocGenie
+        agent: the code entities that were discovered, the relationships
+        between them and the metadata of the analysed repository.
+        """
+        entities: List[Dict[str, Any]] = []
+        relationships: List[Dict[str, Any]] = []
+        files_scanned = 0
+        lines_of_code = 0
+
+        root = pathlib.Path(repository_path)
+        if not root.exists():
+            return {"status": "error", "error": f"Repository path not found: {repository_path}"}
+
+        for path in sorted(root.rglob("*")):
+            if not path.is_file() or path.suffix.lower() not in self.CODE_EXTENSIONS:
+                continue
+            if any(part in self.IGNORED_DIRECTORIES for part in path.parts):
+                continue
+            try:
+                source = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+
+            rel_path = path.as_posix()
+            files_scanned += 1
+            lines_of_code += source.count("\n") + 1
+
+            file_entities, file_relationships = self._extract_file_entities(rel_path, source)
+            entities.extend(file_entities)
+            relationships.extend(file_relationships)
+
+        metadata = {
+            "repository_name": root.name,
+            "repository_path": str(root),
+            "total_files": files_scanned,
+            "lines_of_code": lines_of_code,
+            "total_entities": len(entities),
+            "total_relationships": len(relationships),
+            "analysis_depth": self.analysis_depth,
+            "analysis_timestamp": datetime.datetime.now().isoformat(),
+            "analyzer_version": "2.0.0",
+            "supported_languages": sorted({entity["language"] for entity in entities}),
+        }
+
+        return {
+            "status": "success",
+            "entities": entities,
+            "relationships": relationships,
+            "metadata": metadata,
+        }
+
+    def _extract_file_entities(self, rel_path: str, source: str):
+        """Extract the code entities declared in a single file."""
+        language = self.LANGUAGE_BY_EXTENSION.get(pathlib.Path(rel_path).suffix.lower(), "text")
+        if language == "python":
+            entities, relationships = self._extract_python_entities(rel_path, source)
+            if entities:
+                return entities, relationships
+        return self._extract_generic_entities(rel_path, source, language)
+
+    def _extract_python_entities(self, rel_path: str, source: str):
+        """Extract entities and relationships from a Python source file."""
+        try:
+            tree = ast.parse(source)
+        except SyntaxError:
+            return [], []
+
+        entities: List[Dict[str, Any]] = []
+        relationships: List[Dict[str, Any]] = []
+        module_id = rel_path
+
+        entities.append({
+            "id": module_id,
+            "name": pathlib.Path(rel_path).stem,
+            "type": "module",
+            "file_path": rel_path,
+            "start_line": 1,
+            "end_line": max(1, source.count("\n") + 1),
+            "language": "python",
+            "complexity": 0.0,
+            "dependencies": [],
+            "dependents": [],
+            "documentation": ast.get_docstring(tree) or "",
+            "source_code": "",
+            "parameters": [],
+            "signature": "",
+            "return_type": "",
+            "decorators": [],
+            "visibility": "public",
+            "is_async": False,
+        })
+
+        def add_callable(node, owner_id=None, owner_type=None):
+            name = node.name
+            entity_id = f"{owner_id}::{name}" if owner_id else f"{rel_path}::{name}"
+            is_function = isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            parameters = [arg.arg for arg in node.args.args] if is_function else []
+            returns = getattr(node, "returns", None) if is_function else None
+            entity = {
+                "id": entity_id,
+                "name": name,
+                "type": owner_type or "function",
+                "file_path": rel_path,
+                "start_line": node.lineno,
+                "end_line": getattr(node, "end_lineno", node.lineno),
+                "language": "python",
+                "complexity": self._estimate_complexity(node),
+                "dependencies": [],
+                "dependents": [],
+                "documentation": ast.get_docstring(node) or "",
+                "source_code": self._safe_unparse(node),
+                "parameters": parameters,
+                "signature": f"{name}({', '.join(parameters)})" if is_function else f"class {name}",
+                "return_type": self._safe_unparse(returns) if returns is not None else "",
+                "decorators": [self._safe_unparse(d) for d in getattr(node, "decorator_list", [])],
+                "visibility": "private" if name.startswith("_") and not name.startswith("__") else "public",
+                "is_async": isinstance(node, ast.AsyncFunctionDef),
+            }
+            entities.append(entity)
+            return entity
+
+        for node in tree.body:
+            if isinstance(node, ast.ClassDef):
+                class_entity = add_callable(node, owner_type="class")
+                for base in node.bases:
+                    base_name = self._safe_unparse(base) or "unknown"
+                    relationships.append({
+                        "from": class_entity["id"],
+                        "to": base_name,
+                        "type": "inherits",
+                        "confidence": 0.9,
+                        "context": f"class {node.name} inherits {base_name}",
+                    })
+                for child in node.body:
+                    if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        method_entity = add_callable(child, owner_id=class_entity["id"], owner_type="method")
+                        relationships.append({
+                            "from": class_entity["id"],
+                            "to": method_entity["id"],
+                            "type": "contains",
+                            "confidence": 1.0,
+                            "context": f"{node.name} defines {child.name}",
+                        })
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                add_callable(node)
+
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    relationships.append({
+                        "from": module_id,
+                        "to": alias.name,
+                        "type": "imports",
+                        "confidence": 1.0,
+                        "context": f"import {alias.name}",
+                    })
+            elif isinstance(node, ast.ImportFrom):
+                module = node.module or ""
+                for alias in node.names:
+                    relationships.append({
+                        "from": module_id,
+                        "to": f"{module}.{alias.name}" if module else alias.name,
+                        "type": "imports",
+                        "confidence": 1.0,
+                        "context": f"from {module} import {alias.name}",
+                    })
+
+        return entities, relationships
+
+    def _extract_generic_entities(self, rel_path: str, source: str, language: str):
+        """Extract entities from a source file using language specific patterns."""
+        entities: List[Dict[str, Any]] = []
+        relationships: List[Dict[str, Any]] = []
+        patterns = self.DECLARATION_PATTERNS.get(language, [])
+
+        entities.append({
+            "id": rel_path,
+            "name": pathlib.Path(rel_path).stem,
+            "type": "module",
+            "file_path": rel_path,
+            "start_line": 1,
+            "end_line": max(1, source.count("\n") + 1),
+            "language": language,
+            "complexity": 0.0,
+            "dependencies": [],
+            "dependents": [],
+            "documentation": "",
+            "source_code": "",
+            "parameters": [],
+            "signature": "",
+            "return_type": "",
+            "decorators": [],
+            "visibility": "public",
+            "is_async": False,
+        })
+
+        if not patterns:
+            return entities, relationships
+
+        lines = source.splitlines()
+        seen = set()
+        for index, line in enumerate(lines, start=1):
+            for entity_type, pattern in patterns:
+                match = pattern.match(line)
+                if not match:
+                    continue
+                name = match.group(1)
+                entity_id = f"{rel_path}::{name}"
+                if entity_id in seen:
+                    continue
+                seen.add(entity_id)
+                entities.append({
+                    "id": entity_id,
+                    "name": name,
+                    "type": entity_type,
+                    "file_path": rel_path,
+                    "start_line": index,
+                    "end_line": index,
+                    "language": language,
+                    "complexity": 1.0,
+                    "dependencies": [],
+                    "dependents": [],
+                    "documentation": "",
+                    "source_code": line.strip(),
+                    "parameters": [],
+                    "signature": line.strip(),
+                    "return_type": "",
+                    "decorators": [],
+                    "visibility": "private" if name.startswith("_") else "public",
+                    "is_async": False,
+                })
+                relationships.append({
+                    "from": rel_path,
+                    "to": entity_id,
+                    "type": "contains",
+                    "confidence": 0.8,
+                    "context": f"{rel_path} declares {name}",
+                })
+                break
+
+        return entities, relationships
+
+    def _estimate_complexity(self, node) -> float:
+        """Estimate the cyclomatic complexity of a Python callable."""
+        branches = 0
+        for child in ast.walk(node):
+            if isinstance(child, (ast.If, ast.For, ast.AsyncFor, ast.While,
+                                  ast.ExceptHandler, ast.With, ast.AsyncWith,
+                                  ast.BoolOp, ast.IfExp, ast.comprehension)):
+                branches += 1
+        return float(branches + 1)
+
+    def _safe_unparse(self, node) -> str:
+        """Render an AST node back to source, tolerating unsupported nodes."""
+        if node is None:
+            return ""
+        try:
+            return ast.unparse(node)
+        except Exception:
+            return ""
+
     def analyze_repository(self, repository_path: str, max_file_size: int = 10485760, include_ignored: bool = False, analysis_depth: str = "full") -> Dict[str, Any]:
         """Main repository analysis function"""
         print("🔍 Code Analyzer Agent: Starting repository analysis...")
@@ -1028,15 +1358,18 @@ class CodeAnalyzerAgent:
             
             print(f"✅ Step 2: Module hierarchy constructed - {module_result['modules_created']} modules")
             
-            # Step 3: Parse and analyze files (simplified for now)
-            # In a full implementation, this would iterate through all files from Repository Mapper
+            # Step 3: Build the code context graph from the repository sources
+            ccg_result = self.build_code_context_graph(repository_path)
+            if ccg_result["status"] == "error":
+                return {"error": "Code context graph construction failed", "details": ccg_result["error"]}
+            print(f"✅ Step 3: Code context graph built - {ccg_result['metadata']['total_entities']} entities, {ccg_result['metadata']['total_relationships']} relationships")
             
             # Step 4: Calculate metrics
             metrics_result = self.calculate_repository_metrics()
             if metrics_result["status"] == "error":
                 return {"error": "Metrics calculation failed", "details": metrics_result["error"]}
             
-            print("✅ Step 3: Repository analysis completed")
+            print("✅ Step 4: Repository analysis completed")
             
             # Return comprehensive results
             final_result = {
@@ -1045,6 +1378,9 @@ class CodeAnalyzerAgent:
                 "parser_initialization": parser_result,
                 "module_hierarchy": module_result,
                 "metrics": metrics_result["metrics"],
+                "entities": ccg_result["entities"],
+                "relationships": ccg_result["relationships"],
+                "metadata": ccg_result["metadata"],
                 "analysis_complete": True,
                 "timestamp": datetime.datetime.now().isoformat()
             }

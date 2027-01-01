@@ -21,21 +21,33 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 import sys
 
-# Add agents to path
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'agents'))
+# Add the repository root to the path so the ``agents`` package resolves
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, REPO_ROOT)
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-# Try importing real agents
+# Try importing real agents.
+#
+# The agent directories use hyphens (``code-analyzer`` and friends), which can
+# never be imported with a plain ``import`` statement, so they are loaded
+# through the agent loader instead.
 try:
-    from agents.supervisor_agent.main import SupervisorAgent
-    from agents.repository_mapper.main import RepositoryMapperAgent
-    from agents.code_analyzer.main import CodeAnalyzerAgent
-    from agents.docgenie_agent.main import DocGenieAgent
-    AGENTS_AVAILABLE = True
-    logger.info("Real AI agents imported successfully")
+    from agents.loader import load_agents
+
+    _AGENT_CLASSES = load_agents()
+    SupervisorAgent = _AGENT_CLASSES["supervisor"]
+    RepositoryMapperAgent = _AGENT_CLASSES["repository_mapper"]
+    CodeAnalyzerAgent = _AGENT_CLASSES["code_analyzer"]
+    DocGenieAgent = _AGENT_CLASSES["docgenie"]
+    AGENTS_AVAILABLE = all(_AGENT_CLASSES.values())
+    if AGENTS_AVAILABLE:
+        logger.info("Real AI agents imported successfully")
+    else:
+        missing = sorted(name for name, cls in _AGENT_CLASSES.items() if cls is None)
+        logger.warning(f"Agents unavailable, using quick mode: {missing}")
 except Exception as e:
     AGENTS_AVAILABLE = False
     logger.warning(f"Real agents not available, using simulation mode: {e}")
@@ -43,7 +55,7 @@ except Exception as e:
 # Request Models
 class RepositoryRequest(BaseModel):
     repository_url: str
-    branch: Optional[str] = "main"
+    branch: Optional[str] = None
     analysis_depth: Optional[str] = "full"
     include_diagrams: Optional[bool] = True
     format: Optional[str] = "markdown"
@@ -140,6 +152,7 @@ async def validate_repository_url(url: str) -> bool:
         r'^https?://github\.com/[^/]+/[^/]+/?$',
         r'^https?://gitlab\.com/[^/]+/[^/]+/?$',
         r'^https?://bitbucket\.org/[^/]+/[^/]+/?$',
+        r'^https?://gitee\.com/[^/]+/[^/]+/?$',
     ]
     
     if not any(re.match(pattern, url) for pattern in patterns):
@@ -187,7 +200,7 @@ async def generate_documentation_full_agents(workflow_id: str, request: Reposito
         
         # Step 1: Repository Mapping
         mapper.repository_url = request.repository_url
-        clone_result = mapper.clone_repository(request.repository_url)
+        clone_result = mapper.clone_repository(request.repository_url, request.branch)
         
         if "error" in clone_result:
             raise Exception(f"Clone failed: {clone_result['error']}")
@@ -216,38 +229,75 @@ async def generate_documentation_full_agents(workflow_id: str, request: Reposito
         analyzer.analysis_depth = request.analysis_depth
         
         # Parse code files
-        code_analysis = analyzer.analyze_repository(clone_path)
+        code_analysis = analyzer.analyze_repository(
+            clone_path,
+            analysis_depth=request.analysis_depth,
+        )
+        
+        if code_analysis.get("status") != "success":
+            raise Exception(
+                f"Code analysis failed: {code_analysis.get('error', 'unknown error')}"
+            )
+        
+        # The documentation agent uses the repository name for the cover page.
+        repo_name = request.repository_url.rstrip("/").split("/")[-1]
+        if repo_name.endswith(".git"):
+            repo_name = repo_name[:-4]
+        code_analysis.setdefault("metadata", {})["repository_name"] = repo_name
+        code_analysis["metadata"]["repository_url"] = request.repository_url
         
         workflow_manager.update_workflow(
             workflow_id, "running", 0.7, "Generating documentation"
         )
         
+        # Create the output package before generation so the agent writes its
+        # artefacts straight into the directory served by the download route.
+        output_dir = f"/tmp/{workflow_id}"
+        os.makedirs(output_dir, exist_ok=True)
+        
         # Step 3: Documentation Generation
         docgenie.repository_info = repository_info
         docgenie.ccg_data = code_analysis
         docgenie.config.diagram_enabled = request.include_diagrams
+        # An absolute output directory wins over the agent default so the
+        # generated files can be picked up by the download endpoint.
+        docgenie.config.output_dir = output_dir
         
         # Generate documentation
-        documentation = docgenie.generate_documentation()
+        documentation = docgenie.generate_documentation(
+            code_analysis, repository_info
+        )
+        
+        if documentation.get("status") != "completed":
+            raise Exception(
+                documentation.get("error", "Documentation generation failed")
+            )
         
         workflow_manager.update_workflow(
             workflow_id, "running", 0.9, "Finalizing output"
         )
         
-        # Create output package
-        output_dir = f"/tmp/{workflow_id}"
-        os.makedirs(output_dir, exist_ok=True)
+        # Collect the generated documentation. The agent returns the paths of
+        # the files it wrote rather than the rendered content.
+        content = ""
+        for candidate in documentation.get("output_files", []):
+            if candidate and os.path.exists(candidate):
+                with open(candidate, "r", encoding="utf-8") as handle:
+                    content = handle.read()
+                break
+        if not content:
+            raise Exception("Documentation generation produced no output")
         
         # Save documentation
         doc_file = os.path.join(output_dir, f"documentation.{request.format}")
         with open(doc_file, 'w', encoding='utf-8') as f:
-            f.write(documentation.get('content', ''))
+            f.write(content)
             
         # Create ZIP
         zip_path = os.path.join(output_dir, "documentation.zip")
         with zipfile.ZipFile(zip_path, 'w') as zipf:
             zipf.write(doc_file, f"documentation.{request.format}")
-            zipf.writestr("metadata.json", json.dumps(documentation.get('metadata', {}), indent=2))
+            zipf.writestr("metadata.json", json.dumps(documentation.get('quality_metrics', {}), indent=2))
             
         # Cleanup clone
         if clone_path and os.path.exists(clone_path):

@@ -89,9 +89,11 @@ class SupervisorAgent:
             }
         }
         
-        # Load configuration override if available
-        config_path = "./config/config.json"
-        if pathlib.Path(config_path).exists():
+        # Load configuration override if available. The path is resolved
+        # relative to this file so the agent is independent of the working
+        # directory it was started from.
+        config_path = pathlib.Path(__file__).resolve().parent / "config" / "config.json"
+        if config_path.exists():
             with open(config_path) as f:
                 config = json.load(f)
                 agent_configs = config.get("agent_connections", agent_configs)

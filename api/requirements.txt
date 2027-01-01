@@ -1,17 +1,23 @@
+# Codebase Genius API server
+# Runtime dependencies for the FastAPI backend and the multi-agent pipeline.
+
 # Core API framework
-fastapi==0.115.0
-uvicorn==0.30.1
+fastapi>=0.110.0
+uvicorn>=0.27.0
+pydantic>=2.7.0
 
-# Optional (useful for JSON handling, HTTP requests, etc.)
-requests==2.32.3
-pydantic==2.7.1
+# CORS support and request parsing
+python-multipart>=0.0.9
 
-# If you’re calling external APIs or using Git-based logic
-GitPython==3.1.45
+# Async HTTP client used for repository validation
+aiohttp>=3.9.0
 
-# Optional (only if you actually use these in your routes)
-pandas==2.3.3
-numpy==2.3.4
+# Serverless adapter used by the Vercel deployment
+mangum>=0.17.0
 
-# CORS support (FastAPI dependency)
-python-multipart==0.0.9
+# Agent pipeline
+Jinja2>=3.1.6
+GitPython>=3.1.45
+
+# Optional HTTP client
+requests>=2.31.0
