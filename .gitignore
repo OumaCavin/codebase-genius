@@ -902,3 +902,8 @@ worker/node_modules/
 worker/dist/
 worker/.wrangler/
 .dev.vars
+
+# Cloudflare Worker static assets (the generic public rule above must not
+# exclude the interface source)
+!worker/public/
+!worker/public/**

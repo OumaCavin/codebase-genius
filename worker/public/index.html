@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Codebase Genius - AI codebase documentation generator</title>
+<meta name="description" content="Codebase Genius turns any GitHub, GitLab, Bitbucket or Gitee repository into a complete documentation package.">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231F4E79'/%3E%3Cpath d='M9 22V10h4.6a3.4 3.4 0 0 1 0 6.8H12V22H9zm3-8h1.3a1.4 1.4 0 0 0 0-2.8H12V14zm7.2 8V10H23v12h-3.8z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<a class="skip-link" href="#analyzer">Skip to the analyzer</a>
+
+<header class="site-header">
+  <div class="shell header-inner">
+    <a class="brand" href="/" aria-label="Codebase Genius home">
+      <span class="brand-mark" aria-hidden="true">CG</span>
+      <span class="brand-text">
+        <strong>Codebase Genius</strong>
+        <small>Multi-agent codebase documentation</small>
+      </span>
+    </a>
+    <nav class="site-nav" aria-label="Primary">
+      <a href="#analyzer">Analyzer</a>
+      <a href="#architecture">Architecture</a>
+      <a href="#api">API</a>
+      <a href="https://github.com/OumaCavin/codebase-genius" rel="noopener">GitHub</a>
+    </nav>
+    <div class="status-pill" id="api-status" data-state="checking" role="status" aria-live="polite">
+      <span class="status-dot" aria-hidden="true"></span>
+      <span class="status-text">Checking service</span>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="shell hero-inner">
+      <div class="hero-copy">
+        <p class="eyebrow">Repository intelligence</p>
+        <h1>Turn any repository into a documentation package</h1>
+        <p class="lede">
+          Codebase Genius analyses a GitHub, GitLab, Bitbucket or Gitee project with a coordinated
+          team of agents and returns an architecture report, a structure breakdown and ready to
+          publish documentation in Markdown and HTML.
+        </p>
+        <div class="hero-actions">
+          <a class="button button-primary" href="#analyzer">Analyse a repository</a>
+          <a class="button button-ghost" href="#architecture">Explore the architecture</a>
+        </div>
+        <ul class="hero-facts">
+          <li><span>4</span> supported platforms</li>
+          <li><span>2</span> output formats</li>
+          <li><span>0</span> API keys required</li>
+        </ul>
+      </div>
+      <div class="hero-panel" aria-hidden="true">
+        <div class="panel-head">
+          <span class="panel-dot"></span><span class="panel-dot"></span><span class="panel-dot"></span>
+          <span class="panel-title">analysis-report.md</span>
+        </div>
+        <pre class="panel-body"><code><span class="c-comment"># Acme Platform - Codebase Documentation</span>
+
+<span class="c-key">## Repository Statistics</span>
+
+| Metric            | Value    |
+| ----------------- | -------- |
+| Total files       | <span class="c-num">412</span>       |
+| Source files      | <span class="c-num">268</span>       |
+| Languages         | <span class="c-num">7</span>         |
+| Documentation score| <span class="c-num">88</span>/100   |
+
+<span class="c-key">## Language Breakdown</span>
+
+TypeScript  <span class="c-num">62%</span>
+Python      <span class="c-num">21%</span>
+CSS         <span class="c-num">9%</span>
+
+<span class="c-key">## Architecture Insights</span>
+
+<span class="c-comment">The stack is built on React, FastAPI and Docker,</span>
+<span class="c-comment">which shapes the runtime and deployment model.</span></code></pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="analyzer">
+    <div class="shell">
+      <div class="section-head">
+        <p class="eyebrow">Analyzer</p>
+        <h2>Generate a documentation package</h2>
+        <p class="section-lede">Enter a public repository URL. The analyzer maps the structure, measures the code base and renders the report in your browser.</p>
+      </div>
+
+      <form class="analyzer-card" id="analyzer-form" novalidate>
+        <div class="field field-wide">
+          <label for="repo-url">Repository URL</label>
+          <input type="url" id="repo-url" name="repository_url" placeholder="https://github.com/owner/project" autocomplete="url" spellcheck="false" required aria-describedby="repo-url-hint repo-url-error">
+          <p class="hint" id="repo-url-hint">GitHub, GitLab, Bitbucket and Gitee are supported.</p>
+          <p class="field-error" id="repo-url-error" role="alert"></p>
+        </div>
+
+        <div class="field">
+          <label for="repo-branch">Branch <span class="optional">optional</span></label>
+          <input type="text" id="repo-branch" name="branch" placeholder="default" spellcheck="false" autocomplete="off">
+        </div>
+
+        <div class="field">
+          <label for="repo-depth">Analysis depth</label>
+          <select id="repo-depth" name="depth">
+            <option value="quick">Quick - structure only</option>
+            <option value="standard" selected>Standard - metrics and insights</option>
+            <option value="deep">Deep - full dependency detail</option>
+          </select>
+        </div>
+
+        <fieldset class="field field-wide">
+          <legend>Output formats</legend>
+          <div class="checkbox-row">
+            <label class="checkbox"><input type="checkbox" name="format" value="markdown" checked> <span>Markdown</span></label>
+            <label class="checkbox"><input type="checkbox" name="format" value="html" checked> <span>HTML</span></label>
+          </div>
+        </fieldset>
+
+        <div class="form-actions">
+          <button class="button button-primary" type="submit" id="analyze-button">
+            <span class="button-label">Analyse repository</span>
+            <span class="spinner" aria-hidden="true"></span>
+          </button>
+          <button class="button button-ghost" type="button" id="example-button">Use an example</button>
+        </div>
+
+        <div class="progress-panel" id="progress-panel" hidden aria-live="polite">
+          <div class="progress-track"><div class="progress-bar" id="progress-bar"></div></div>
+          <p class="progress-text" id="progress-text">Preparing the analysis</p>
+        </div>
+
+        <div class="alert" id="analyzer-alert" hidden role="alert"></div>
+      </form>
+    </div>
+  </section>
+
+  <section class="section section-alt" id="results" hidden>
+    <div class="shell">
+      <div class="section-head results-head">
+        <div>
+          <p class="eyebrow">Report</p>
+          <h2 id="result-title">Analysis results</h2>
+          <p class="section-lede" id="result-subtitle"></p>
+        </div>
+        <div class="download-actions">
+          <button class="button button-secondary" type="button" id="download-markdown">Download Markdown</button>
+          <button class="button button-secondary" type="button" id="download-html">Download HTML</button>
+          <button class="button button-ghost" type="button" id="copy-markdown">Copy Markdown</button>
+        </div>
+      </div>
+
+      <div class="tiles" id="result-tiles"></div>
+
+      <div class="tabs" role="tablist" aria-label="Report sections">
+        <button class="tab is-active" role="tab" id="tab-overview" aria-controls="panel-overview" aria-selected="true" data-panel="overview">Overview</button>
+        <button class="tab" role="tab" id="tab-structure" aria-controls="panel-structure" aria-selected="false" data-panel="structure">Structure</button>
+        <button class="tab" role="tab" id="tab-languages" aria-controls="panel-languages" aria-selected="false" data-panel="languages">Languages</button>
+        <button class="tab" role="tab" id="tab-stack" aria-controls="panel-stack" aria-selected="false" data-panel="stack">Stack</button>
+        <button class="tab" role="tab" id="tab-report" aria-controls="panel-report" aria-selected="false" data-panel="report">Documentation</button>
+      </div>
+
+      <div class="panel is-active" id="panel-overview" role="tabpanel" aria-labelledby="tab-overview" tabindex="0"></div>
+      <div class="panel" id="panel-structure" role="tabpanel" aria-labelledby="tab-structure" tabindex="0" hidden></div>
+      <div class="panel" id="panel-languages" role="tabpanel" aria-labelledby="tab-languages" tabindex="0" hidden></div>
+      <div class="panel" id="panel-stack" role="tabpanel" aria-labelledby="tab-stack" tabindex="0" hidden></div>
+      <div class="panel" id="panel-report" role="tabpanel" aria-labelledby="tab-report" tabindex="0" hidden></div>
+    </div>
+  </section>
+
+  <section class="section" id="architecture">
+    <div class="shell">
+      <div class="section-head">
+        <p class="eyebrow">Architecture</p>
+        <h2>How the platform works</h2>
+        <p class="section-lede">The same diagrams are published in the repository under <code>docs/architecture</code> as pure Mermaid files.</p>
+      </div>
+      <div class="diagram-grid" id="diagram-grid">
+        <p class="muted" id="diagram-status">Loading diagrams</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section section-alt" id="api">
+    <div class="shell">
+      <div class="section-head">
+        <p class="eyebrow">API</p>
+        <h2>Use the analyzer programmatically</h2>
+        <p class="section-lede">Every capability of the web interface is available through a small JSON API.</p>
+      </div>
+      <div class="api-grid">
+        <article class="api-card">
+          <h3><code>POST /api/analyze</code></h3>
+          <p>Start an analysis and receive the full report.</p>
+          <pre><code>curl -X POST https://codebase-genius.cavin-otieno012.workers.dev/api/analyze \
+  -H "Content-Type: application/json" \
+  -d '{"repository_url":"https://github.com/owner/project"}'</code></pre>
+        </article>
+        <article class="api-card">
+          <h3><code>GET /api/status/{id}</code></h3>
+          <p>Read the progress of a workflow.</p>
+          <pre><code>curl https://codebase-genius.cavin-otieno012.workers.dev/api/status/&lt;id&gt;</code></pre>
+        </article>
+        <article class="api-card">
+          <h3><code>GET /api/download/{id}</code></h3>
+          <p>Download the generated documentation package.</p>
+          <pre><code>curl -OJ "https://codebase-genius.cavin-otieno012.workers.dev/api/download/&lt;id&gt;?format=markdown"</code></pre>
+        </article>
+        <article class="api-card">
+          <h3><code>GET /health</code></h3>
+          <p>Check that the service is reachable.</p>
+          <pre><code>curl https://codebase-genius.cavin-otieno012.workers.dev/health</code></pre>
+        </article>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="shell footer-inner">
+    <p>Built and maintained by Cavin Otieno. Licensed under the MIT License.</p>
+    <p class="footer-links">
+      <a href="https://github.com/OumaCavin/codebase-genius" rel="noopener">Repository</a>
+      <a href="https://github.com/OumaCavin/codebase-genius/blob/main/docs/architecture/system-architecture.mmd" rel="noopener">Architecture</a>
+      <a href="https://github.com/OumaCavin/codebase-genius/blob/main/README.md" rel="noopener">README</a>
+    </p>
+  </div>
+</footer>
+
+<script src="/app.js" defer></script>
+</body>
+</html>
