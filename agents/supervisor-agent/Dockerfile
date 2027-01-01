@@ -6,7 +6,7 @@
 FROM python:3.11-slim
 
 # Metadata
-LABEL maintainer="MiniMax Agent"
+LABEL maintainer="Cavin Otieno"
 LABEL description="Supervisor Agent - Multi-Agent Orchestration System for Codebase Genius"
 LABEL version="1.0.0"
 LABEL phase="6"

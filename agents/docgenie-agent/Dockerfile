@@ -6,7 +6,7 @@
 FROM python:3.11-slim
 
 # Metadata
-LABEL maintainer="MiniMax Agent"
+LABEL maintainer="Cavin Otieno"
 LABEL description="DocGenie Agent - Automatic Code Documentation Generator"
 LABEL version="1.0.0"
 LABEL phase="5"

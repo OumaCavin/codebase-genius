@@ -232,7 +232,7 @@ curl https://your-vercel-app.vercel.app/api/download/{workflow_id} \
 **Theme Colors** (`.streamlit/config.toml`):
 ```toml
 [theme]
-primaryColor="#667eea"
+primaryColor="#2E86AB"
 backgroundColor="#FFFFFF"
 secondaryBackgroundColor="#F0F2F6"
 textColor="#262730"
