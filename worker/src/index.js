@@ -176,6 +176,7 @@ async function handleAnalyze(request, env) {
           metadata: analysis.metadata,
         },
         metrics: analysis.metrics,
+        warnings: analysis.warnings,
         languages: analysis.languages,
         frameworks: analysis.frameworks,
         entry_points: analysis.entryPoints,

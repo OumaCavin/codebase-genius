@@ -87,30 +87,87 @@ function buildHeaders(env, extra = {}) {
  * @param {RequestInit} [init]
  * @returns {Promise<any>}
  */
-async function fetchJson(url, init, env) {
-  const response = await fetch(url, {
-    ...init,
-    headers: { ...buildHeaders(env), ...(init?.headers || {}) },
-  });
+/**
+ * Cache the platform responses in the edge cache.
+ *
+ * The public APIs are rate limited per IP address. Cloudflare shares its
+ * egress addresses between many workers, so caching the repository payload
+ * keeps the analyzer working when the limit is reached.
+ */
+async function cachedFetch(url, init, env, ttlSeconds) {
+  const headers = { ...buildHeaders(env), ...(init?.headers || {}) };
+  const cacheKey = buildCacheKey(url, headers.Authorization);
 
-  if (!response.ok) {
-    const detail = await response.text().catch(() => "");
-    const summary = summarizeError(detail);
-
-    if (response.status === 404) {
-      throw new Error(
-        `Repository not found. Check the URL and that the repository is public.${summary}`
-      );
+  // The cache is only available inside the Workers runtime.
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  if (cache) {
+    const cached = await cache.match(cacheKey);
+    if (cached) {
+      return cached;
     }
-    if (response.status === 403 || response.status === 429) {
-      throw new Error(
-        `The platform rejected the request (HTTP ${response.status}, rate limit or access denied).${summary}`
-      );
-    }
-    throw new Error(`The platform returned HTTP ${response.status}.${summary}`);
   }
 
-  return response.json();
+  const response = await fetch(cacheKey.url, { ...init, headers });
+
+  if (response.ok && cache && ttlSeconds > 0) {
+    const stored = new Response(response.clone().body, response);
+    stored.headers.set("Cache-Control", `public, max-age=${ttlSeconds}`);
+    stored.headers.set("Vary", "Accept-Encoding");
+    await cache.put(cacheKey, stored);
+  }
+
+  return response;
+}
+
+/**
+ * Build the cache key, keeping authorised responses separate.
+ */
+function buildCacheKey(url, authorization) {
+  if (!authorization) {
+    return new Request(url);
+  }
+  const separator = url.includes("?") ? "&" : "?";
+  const fingerprint = authorization.slice(-8);
+  return new Request(`${url}${separator}__cache=${fingerprint}`);
+}
+
+/**
+ * Perform a JSON request, retrying when the platform rate limits us.
+ */
+async function fetchJson(url, init, env) {
+  let response = null;
+  let lastError = null;
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    response = await cachedFetch(url, init, env, 600);
+    if (response.ok) {
+      return response.json();
+    }
+    if (response.status !== 403 && response.status !== 429 && response.status !== 503) {
+      break;
+    }
+    lastError = new Error(`The platform returned HTTP ${response.status}.`);
+    if (attempt < 2) {
+      await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+    }
+  }
+
+  const detail = response ? await response.text().catch(() => "") : "";
+  const summary = summarizeError(detail);
+
+  if (response && response.status === 404) {
+    throw new Error(
+      `Repository not found. Check the URL and that the repository is public.${summary}`
+    );
+  }
+  if (response && (response.status === 403 || response.status === 429)) {
+    throw new Error(
+      `The platform rate limited the request (HTTP ${response.status}). Try again in a moment.${summary}`
+    );
+  }
+  throw new Error(
+    `The platform returned HTTP ${response ? response.status : 0}.${summary || ""}`
+  );
 }
 
 /**
@@ -150,15 +207,23 @@ async function loadGitHub(env, owner, name, branch) {
   const repo = await fetchJson(base, {}, env);
 
   const targetBranch = branch || repo.default_branch || "main";
-  const tree = await fetchJson(
-    `${base}/git/trees/${encodeURIComponent(targetBranch)}?recursive=1`,
-    {},
-    env
-  );
+  const warnings = [];
 
-  const files = (tree.tree || [])
-    .filter((entry) => entry.type === "blob")
-    .map((entry) => ({ path: entry.path, size: entry.size || 0 }));
+  let files = [];
+  try {
+    const tree = await fetchJson(
+      `${base}/git/trees/${encodeURIComponent(targetBranch)}?recursive=1`,
+      {},
+      env
+    );
+    files = (tree.tree || [])
+      .filter((entry) => entry.type === "blob")
+      .map((entry) => ({ path: entry.path, size: entry.size || 0 }));
+  } catch (error) {
+    // The metadata is still useful, so report the problem instead of
+    // failing the whole analysis.
+    warnings.push(`The file tree could not be read: ${error.message}`);
+  }
 
   let languages = {};
   try {
@@ -186,10 +251,11 @@ async function loadGitHub(env, owner, name, branch) {
       pushedAt: repo.pushed_at || "",
       homepage: repo.homepage || "",
       archived: Boolean(repo.archived),
-      truncated: Boolean(tree.truncated),
+      truncated: false,
     },
     files,
     languages,
+    warnings,
   };
 }
 

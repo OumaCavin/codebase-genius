@@ -176,6 +176,48 @@ test("POST /api/analyze returns a complete report", async () => {
   }
 });
 
+test("a rate limited file tree still returns a partial report", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const target = String(url);
+    if (target.includes("/git/trees/")) {
+      return new Response(JSON.stringify({ message: "API rate limit exceeded" }), {
+        status: 403,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (target.includes("/languages")) {
+      return Response.json({ Python: 100 });
+    }
+    if (target.includes("api.github.com/repos/acme/widgets")) {
+      return Response.json(GITHUB_REPO);
+    }
+    return new Response("not found", { status: 404 });
+  };
+
+  try {
+    const response = await worker.fetch(
+      request("/api/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repository_url: "https://github.com/acme/widgets" }),
+      }),
+      {},
+      {}
+    );
+
+    assert.equal(response.status, 200);
+    const payload = await response.json();
+    assert.equal(payload.success, true);
+    assert.equal(payload.result.repository.name, "widgets");
+    assert.equal(payload.result.file_count, 0);
+    assert.ok(payload.result.warnings.length > 0);
+    assert.match(payload.result.warnings[0], /file tree could not be read/i);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("unknown routes return a helpful 404", async () => {
   const response = await worker.fetch(request("/does-not-exist"), {}, {});
   assert.equal(response.status, 404);

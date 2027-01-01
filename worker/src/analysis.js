@@ -538,6 +538,7 @@ export async function analyzeRepository(repository, options = {}) {
     frameworks,
     dependencies: [...dependencyNames].sort(),
     topLevelDirectories,
+    warnings: repository.warnings || [],
     directoryTree: buildDirectoryTree(files, 3),
     files: files.slice(0, 400),
     fileCount: files.length,

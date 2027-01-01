@@ -254,6 +254,10 @@
       })
       .join("");
 
+    if (result.warnings && result.warnings.length) {
+      showAlert(result.warnings.join(" "), "info");
+    }
+
     renderOverview(result, metrics);
     renderStructure(result);
     renderLanguages(result);
