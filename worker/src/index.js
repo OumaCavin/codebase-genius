@@ -113,7 +113,7 @@ async function persistWorkflow(env, workflow) {
 
   try {
     const stub = namespace.get(namespace.idFromName(workflow.workflow_id));
-    await stub.fetch("https://workflow.internal/store", {
+    await stub.fetch(`https://workflow.internal/${workflow.workflow_id}`, {
       method: "PUT",
       body: JSON.stringify(serializeWorkflow(workflow)),
     });
