@@ -23,7 +23,8 @@ class_name = "WorkflowStore"
 
 [[migrations]]
 tag = "v1"
-new_classes = ["WorkflowStore"]
+# A SQLite backed class keeps the durable object available on the free plan.
+new_sqlite_classes = ["WorkflowStore"]
 
 [observability]
 enabled = true
