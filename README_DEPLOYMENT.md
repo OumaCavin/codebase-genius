@@ -9,28 +9,20 @@ Complete deployment package for Codebase Genius multi-agent AI system with worki
 
 ## Live Demo Architecture
 
-```
-┌─────────────────────────────────────────────────┐
-│                   User Browser                  │
-└────────────────────┬────────────────────────────┘
-                     │
-                     ▼
-┌─────────────────────────────────────────────────┐
-│          Streamlit Cloud (Frontend)             │
-│  • Interactive web interface                    │
-│  • Real-time progress tracking                  │
-│  • Results visualization                        │
-│  • File analysis dashboard                      │
-└────────────────────┬────────────────────────────┘
-                     │ HTTPS API Calls
-                     ▼
-┌─────────────────────────────────────────────────┐
-│      Vercel Serverless Functions (Backend)      │
-│  • 8 API endpoints                              │
-│  • Repository validation                        │
-│  • Documentation generation                     │
-│  • Workflow management                          │
-└─────────────────────────────────────────────────┘
+```mermaid
+flowchart TB
+    Browser(["User Browser"])
+    Streamlit["Streamlit Cloud Frontend<br/>Interactive web interface<br/>Real-time progress tracking<br/>Results visualisation<br/>File analysis dashboard"]
+    Vercel["Vercel Serverless Functions<br/>8 API endpoints<br/>Repository validation<br/>Documentation generation<br/>Workflow management"]
+
+    Browser --> Streamlit
+    Streamlit -->|"HTTPS API calls"| Vercel
+
+    classDef edge fill:#E8F1F6,stroke:#1F4E79,stroke-width:2px,color:#1F4E79
+    classDef service fill:#F5F7FA,stroke:#2E86AB,stroke-width:1px,color:#334155
+
+    class Browser edge
+    class Streamlit,Vercel service
 ```
 
 ## Features

@@ -39,19 +39,36 @@ Supervisor Agent is the **Phase 6** implementation of the Codebase Genius multi-
 ## 🏗️ Architecture
 
 ### Component Structure
-```
-supervisor-agent/
-├── main.jac                          # Core JAC orchestration (798 lines)
-├── config/config.json               # Configuration settings (232 lines)
-├── requirements.txt                 # Python dependencies (74 lines)
-├── setup.py                        # Automated setup (440 lines)
-├── deploy.sh                       # Deployment script (849 lines)
-├── tests/test_supervisor.py        # Test suite (808 lines)
-├── Dockerfile                      # Container definition (73 lines)
-├── docker-compose.yml              # Full system orchestration (398 lines)
-├── agent_communication/            # Agent communication utilities
-├── workflow_templates/             # Workflow configuration templates
-└── logs/                           # Application logs
+```mermaid
+flowchart TB
+    Jac["main.jac<br/>Core JAC orchestration"]
+    Config["config/config.json<br/>Configuration settings"]
+    Deps["requirements.txt<br/>Python dependencies"]
+    Setup["setup.py<br/>Automated setup"]
+    Deploy["deploy.sh<br/>Deployment script"]
+    Tests["tests/test_supervisor.py<br/>Test suite"]
+    Docker["Dockerfile and compose<br/>Full system orchestration"]
+    Comms["agent_communication<br/>Agent communication utilities"]
+    Templates["workflow_templates<br/>Workflow configuration templates"]
+    Logs["logs<br/>Application logs"]
+
+    Config --> Jac
+    Jac --> Comms
+    Comms --> Templates
+    Deps --> Jac
+    Setup --> Jac
+    Deploy --> Jac
+    Tests --> Jac
+    Docker --> Jac
+    Jac --> Logs
+
+    classDef core fill:#E8F1F6,stroke:#1F4E79,stroke-width:2px,color:#1F4E79
+    classDef support fill:#F5F7FA,stroke:#2E86AB,stroke-width:1px,color:#334155
+    classDef output fill:#FFFFFF,stroke:#64748B,stroke-width:1px,color:#334155
+
+    class Jac core
+    class Config,Setup,Deploy,Tests,Docker,Deps support
+    class Comms,Templates,Logs output
 ```
 
 ### JAC Walker Patterns

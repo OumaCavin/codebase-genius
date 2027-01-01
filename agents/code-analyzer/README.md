@@ -8,16 +8,32 @@ The Code Analyzer Agent implements **Walker-based Architecture** with **Object-S
 
 ### Core Components
 
-```
-📁 Code Analyzer Agent
-├── 🏃 Walker: analyze_repository (Main analysis)
-├── 🌐 HTTP API: api_analyze_repository (Service endpoint)
-├── 🔍 Query API: query_code_relationships (Graph queries)
-├── 🌳 Parsers: Tree-sitter language integration
-├── 📊 CCG: Code Context Graph construction
-├── 📈 Metrics: Complexity and quality analysis
-├── 🧪 Testing: Comprehensive test suite
-└── 📚 Documentation: Complete API reference
+```mermaid
+flowchart LR
+    Walker["Walker<br/>analyze_repository"]
+    Http["HTTP API<br/>api_analyze_repository"]
+    Query["Query API<br/>query_code_relationships"]
+    Parsers["Parsers<br/>Tree-sitter languages"]
+    Ccg["CCG<br/>Code Context Graph"]
+    Metrics["Metrics<br/>Complexity and quality"]
+    Testing["Testing<br/>Test suite"]
+    Docs["Documentation<br/>API reference"]
+
+    Http --> Walker
+    Walker --> Ccg
+    Parsers --> Ccg
+    Query --> Ccg
+    Ccg --> Metrics
+    Ccg --> Docs
+    Metrics --> Testing
+
+    classDef entry fill:#E8F1F6,stroke:#1F4E79,stroke-width:2px,color:#1F4E79
+    classDef core fill:#F5F7FA,stroke:#2E86AB,stroke-width:1px,color:#334155
+    classDef support fill:#FFFFFF,stroke:#64748B,stroke-width:1px,color:#334155
+
+    class Http,Query entry
+    class Walker,Ccg,Metrics core
+    class Parsers,Testing,Docs support
 ```
 
 ## 🚀 Features

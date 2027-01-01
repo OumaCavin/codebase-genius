@@ -41,22 +41,27 @@ Phase 8 successfully implements a comprehensive HTTP API and interactive Streaml
 
 ## 🏗️ Architecture Overview
 
-```
-┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
-│   Streamlit     │    │   FastAPI       │    │  Multi-Agent    │
-│   Frontend      │◄──►│   HTTP API      │◄──►│  System         │
-│   (Port 8501)   │    │   (Port 8000)   │    │  (Agents 1-4)   │
-└─────────────────┘    └─────────────────┘    └─────────────────┘
-         │                       │                       │
-         │              ┌─────────────────┐              │
-         └──────────────►│  Workflow       │◄─────────────┘
-                        │  Manager        │
-                        └─────────────────┘
-                                 │
-                        ┌─────────────────┐
-                        │   File System   │
-                        │  (Temp/Temp)    │
-                        └─────────────────┘
+```mermaid
+flowchart TB
+    Streamlit["Streamlit Frontend<br/>Port 8501"]
+    FastAPI["FastAPI HTTP API<br/>Port 8000"]
+    Agents["Multi-Agent System<br/>Agents 1 to 4"]
+    Manager["Workflow Manager"]
+    Storage[("File System<br/>Temporary storage")]
+
+    Streamlit <--> FastAPI
+    FastAPI <--> Agents
+    Streamlit --> Manager
+    Agents --> Manager
+    Manager --> Storage
+
+    classDef edge fill:#E8F1F6,stroke:#1F4E79,stroke-width:2px,color:#1F4E79
+    classDef service fill:#F5F7FA,stroke:#2E86AB,stroke-width:1px,color:#334155
+    classDef store fill:#FFFFFF,stroke:#64748B,stroke-width:1px,color:#334155
+
+    class Streamlit edge
+    class FastAPI,Agents,Manager service
+    class Storage store
 ```
 
 ## 📁 File Structure

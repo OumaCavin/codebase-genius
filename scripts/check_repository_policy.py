@@ -58,6 +58,9 @@ def check_content() -> list[str]:
     for path in tracked_files():
         if not path.is_file() or path.suffix.lower() in SKIPPED_SUFFIXES:
             continue
+        # This file lists the forbidden terms so it has to define them.
+        if path.resolve() == Path(__file__).resolve():
+            continue
         try:
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):

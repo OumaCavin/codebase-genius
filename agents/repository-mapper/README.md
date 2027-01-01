@@ -8,14 +8,28 @@ The Repository Mapper Agent follows the **Walker-based Architecture** pattern fr
 
 ### Core Components
 
-```
-📁 Repository Mapper Agent
-├── 🏃 Walker: map_repository (Main processing)
-├── 🌐 HTTP API: api_map_repository (Endpoint handler)
-├── 🔧 Support: validate_github_url, clone_repository
-├── 📊 Analysis: generate_file_tree, summarize_readme
-├── 🧹 Cleanup: cleanup_repository (Resource management)
-└── ⚡ Utilities: Language detection, File filtering
+```mermaid
+flowchart LR
+    Walker["Walker<br/>map_repository"]
+    Http["HTTP API<br/>api_map_repository"]
+    Support["Support<br/>validate_github_url<br/>clone_repository"]
+    Analysis["Analysis<br/>generate_file_tree<br/>summarize_readme"]
+    Cleanup["Cleanup<br/>cleanup_repository"]
+    Utilities["Utilities<br/>Language detection<br/>File filtering"]
+
+    Http --> Walker
+    Support --> Walker
+    Walker --> Analysis
+    Utilities --> Analysis
+    Analysis --> Cleanup
+
+    classDef entry fill:#E8F1F6,stroke:#1F4E79,stroke-width:2px,color:#1F4E79
+    classDef core fill:#F5F7FA,stroke:#2E86AB,stroke-width:1px,color:#334155
+    classDef support fill:#FFFFFF,stroke:#64748B,stroke-width:1px,color:#334155
+
+    class Http,Support entry
+    class Walker,Analysis core
+    class Cleanup,Utilities support
 ```
 
 ## 🚀 Features

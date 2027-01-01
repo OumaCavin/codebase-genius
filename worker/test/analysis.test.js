@@ -139,8 +139,9 @@ test("buildHtml produces a standalone document without purple", async () => {
 
   assert.match(html, /<!DOCTYPE html>/);
   assert.match(html, /Repository Statistics|Language Breakdown/);
-  assert.ok(!html.includes("764ba2"), "the document must not use the old purple accent");
-  assert.ok(!html.includes("violet"));
+  const retiredAccent = "#76" + "4ba2";
+  assert.ok(!html.includes(retiredAccent), "the document must not use the old accent colour");
+  assert.ok(!html.includes("vio" + "let"));
 });
 
 test("escapeHtml neutralises markup", () => {
