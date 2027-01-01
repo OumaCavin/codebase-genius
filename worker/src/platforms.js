@@ -68,6 +68,8 @@ function buildHeaders(env, extra = {}) {
   const headers = {
     "User-Agent": USER_AGENT,
     Accept: "application/json",
+    // The pinned API version keeps the response shape stable.
+    "X-GitHub-Api-Version": "2022-11-28",
     ...extra,
   };
 
@@ -93,18 +95,43 @@ async function fetchJson(url, init, env) {
 
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
+    const summary = summarizeError(detail);
+
     if (response.status === 404) {
-      throw new Error("Repository not found. Check the URL and that the repository is public.");
+      throw new Error(
+        `Repository not found. Check the URL and that the repository is public.${summary}`
+      );
     }
-    if (response.status === 403) {
-      throw new Error("The platform rejected the request (rate limit or access denied).");
+    if (response.status === 403 || response.status === 429) {
+      throw new Error(
+        `The platform rejected the request (HTTP ${response.status}, rate limit or access denied).${summary}`
+      );
     }
-    throw new Error(
-      `The platform returned HTTP ${response.status}. ${detail.slice(0, 180)}`.trim()
-    );
+    throw new Error(`The platform returned HTTP ${response.status}.${summary}`);
   }
 
   return response.json();
+}
+
+/**
+ * Turn a platform error body into a short, readable explanation.
+ */
+function summarizeError(body) {
+  if (!body) {
+    return "";
+  }
+
+  try {
+    const parsed = JSON.parse(body);
+    const message = parsed.message || parsed.error || parsed.errors;
+    if (message) {
+      return ` Platform message: ${String(message).slice(0, 220)}`;
+    }
+  } catch {
+    // Not JSON, fall through to the raw body.
+  }
+
+  return ` Platform response: ${body.replace(/\s+/g, " ").slice(0, 220)}`;
 }
 
 /** Fetch the raw text of a file from a platform. */
