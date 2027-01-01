@@ -1,0 +1,149 @@
+name: CI and CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: '3.11'
+  NODE_VERSION: '20'
+
+jobs:
+  verify:
+    name: Verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout the repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest httpx
+
+      - name: Check the Python sources compile
+        run: python -m compileall -q api agents scripts tests
+
+      - name: Check the repository policy
+        run: python scripts/check_repository_policy.py
+
+      - name: Verify the architecture diagrams are in sync
+        working-directory: worker
+        run: |
+          npm install --no-audit --no-fund
+          npm run check:diagrams
+
+      - name: Run the Python tests
+        run: python -m pytest
+
+      - name: Run the Worker tests
+        working-directory: worker
+        run: npm test
+
+      - name: Build the Worker bundle
+        working-directory: worker
+        run: npx wrangler deploy --dry-run --outdir dist
+
+      - name: Upload the build output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: worker-bundle
+          path: worker/dist
+          retention-days: 7
+
+  deploy:
+    name: Deploy to Cloudflare Workers
+    runs-on: ubuntu-latest
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    environment: production
+    steps:
+      - name: Checkout the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install the Worker dependencies
+        working-directory: worker
+        run: npm ci --no-audit --no-fund
+
+      - name: Deploy the Worker
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy
+
+      - name: Smoke test the deployment
+        env:
+          DEPLOY_URL: https://codebase-genius.cavin-otieno012.workers.dev
+        run: |
+          echo "Waiting for the edge to propagate..."
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            status=$(curl -s -o /dev/null -w "%{http_code}" "$DEPLOY_URL/health" || true)
+            if [ "$status" = "200" ]; then
+              echo "Deployment is healthy."
+              curl -s "$DEPLOY_URL/health"
+              echo
+              curl -s -o /dev/null -w "index: %{http_code}\n" "$DEPLOY_URL/"
+              exit 0
+            fi
+            echo "Attempt $attempt: health check returned '$status'"
+            sleep 10
+          done
+          echo "The deployment did not become healthy in time."
+          exit 1
+
+      - name: Record the deployment in the job summary
+        run: |
+          {
+            echo "### Deployed to Cloudflare Workers"
+            echo ""
+            echo "- URL: https://codebase-genius.cavin-otieno012.workers.dev"
+            echo "- Commit: ${{ github.sha }}"
+            echo "- Triggered by: ${{ github.event_name }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: Publish a release
+    runs-on: ubuntu-latest
+    needs: deploy
+    if: github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'feat:')
+    steps:
+      - name: Checkout the repository
+        uses: actions/checkout@v4
+
+      - name: Create the release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          name: Release ${{ github.run_number }}
+          tag_name: v${{ github.run_number }}

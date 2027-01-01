@@ -896,3 +896,9 @@
 # downloads/
 
 .vercel
+
+# Cloudflare Worker
+worker/node_modules/
+worker/dist/
+worker/.wrangler/
+.dev.vars

@@ -1,0 +1,20 @@
+flowchart TB
+    Page["Application shell"]
+    Page --> Header["Header<br/>brand navigation status"]
+    Page --> Hero["Hero<br/>value proposition"]
+    Page --> Form["Repository form<br/>url branch depth formats"]
+    Page --> Results["Results workspace"]
+    Page --> Diagrams["Architecture diagrams"]
+    Page --> Footer["Footer<br/>links and licence"]
+
+    Results --> Tabs["Tabbed report"]
+    Tabs --> Overview["Overview metrics"]
+    Tabs --> Structure["Directory structure"]
+    Tabs --> Languages["Language breakdown"]
+    Tabs --> Stack["Dependencies and frameworks"]
+    Tabs --> Report["Generated documentation"]
+
+    Form --> Validate["Client side validation"]
+    Validate -->|"invalid"| Inline["Inline error message"]
+    Validate -->|"valid"| Progress["Progress and status"]
+    Progress --> Tabs

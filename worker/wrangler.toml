@@ -1,0 +1,24 @@
+# Codebase Genius - Cloudflare Worker deployment configuration.
+#
+# The worker name determines the public hostname:
+#   https://codebase-genius.<workers-subdomain>.workers.dev
+
+name = "codebase-genius"
+main = "src/index.js"
+compatibility_date = "2024-11-06"
+workers_dev = true
+
+# Static assets are served straight from the edge. The worker only handles
+# requests that do not match an asset, which keeps the API off the hot path.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = false
+
+[observability]
+enabled = true
+
+[vars]
+# Optional: forward analysis requests to the Python backend. When this is
+# empty the worker runs the built-in analyzer.
+API_BASE_URL = ""

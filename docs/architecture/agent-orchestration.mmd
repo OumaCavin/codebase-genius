@@ -1,0 +1,11 @@
+flowchart TB
+    Start(["Analyze request"]) --> Supervisor["Supervisor Agent<br/>task queue and recovery"]
+    Supervisor --> Mapper["Repository Mapper Agent"]
+    Mapper -->|"file tree"| Supervisor
+    Supervisor --> Analyzer["Code Analyzer Agent"]
+    Analyzer -->|"code context graph"| Supervisor
+    Supervisor --> DocGenie["DocGenie Agent"]
+    DocGenie -->|"markdown html and diagrams"| Supervisor
+    Supervisor --> Package["Documentation package"]
+    Package --> Store[("Temporary storage")]
+    Store --> Download(["Download endpoint"])

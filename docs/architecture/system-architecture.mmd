@@ -1,0 +1,51 @@
+flowchart TB
+    User(["Developer"])
+
+    subgraph Edge["Cloudflare Edge"]
+        Worker["Cloudflare Worker<br/>API and UI"]
+        Assets["Static Assets<br/>HTML CSS JS"]
+    end
+
+    subgraph Analysis["Analysis Engine"]
+        Mapper["Repository Mapper<br/>tree and metadata"]
+        Analyzer["Code Analyzer<br/>code context graph"]
+        DocGenie["DocGenie<br/>documentation"]
+        Supervisor["Supervisor<br/>orchestration"]
+    end
+
+    subgraph Sources["Repository Sources"]
+        GitHub["GitHub API"]
+        GitLab["GitLab API"]
+        Bitbucket["Bitbucket API"]
+        Gitee["Gitee API"]
+    end
+
+    subgraph Delivery["Delivery"]
+        CI["GitHub Actions CI"]
+        Registry["Container Registry"]
+    end
+
+    User -->|"repository URL"| Worker
+    User -->|"browser"| Assets
+    Worker --> Supervisor
+    Supervisor --> Mapper
+    Supervisor --> Analyzer
+    Supervisor --> DocGenie
+    Mapper --> GitHub
+    Mapper --> GitLab
+    Mapper --> Bitbucket
+    Mapper --> Gitee
+    Analyzer -->|"entities and relationships"| DocGenie
+    DocGenie -->|"markdown and html"| Worker
+    CI -->|"wrangler deploy"| Worker
+    CI --> Registry
+
+    classDef edge fill:#E8F1F6,stroke:#1F4E79,stroke-width:2px,color:#1F4E79
+    classDef agent fill:#F5F7FA,stroke:#2E86AB,stroke-width:1px,color:#334155
+    classDef source fill:#FFFFFF,stroke:#64748B,stroke-width:1px,color:#334155
+    classDef deliver fill:#FFFFFF,stroke:#2E7D32,stroke-width:1px,color:#334155
+
+    class Worker,Assets edge
+    class Mapper,Analyzer,DocGenie,Supervisor agent
+    class GitHub,GitLab,Bitbucket,Gitee source
+    class CI,Registry deliver

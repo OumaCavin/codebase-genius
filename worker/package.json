@@ -1,0 +1,22 @@
+{
+  "name": "codebase-genius-worker",
+  "version": "2.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker that serves the Codebase Genius interface and analysis API.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "start": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "deploy:dry": "wrangler deploy --dry-run",
+    "test": "node --test test/",
+    "export:diagrams": "node scripts/export-diagrams.mjs",
+    "check:diagrams": "node scripts/export-diagrams.mjs --check"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

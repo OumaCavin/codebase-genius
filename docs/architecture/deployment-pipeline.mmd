@@ -1,0 +1,17 @@
+flowchart LR
+    Push(["Push to main"]) --> Verify["Verify job<br/>lint and unit tests"]
+    Verify --> Build["Build job<br/>docker image"]
+    Build --> DeployWorkers["Deploy job<br/>wrangler deploy"]
+    Build --> DeployRegistry["Push image<br/>GHCR"]
+    DeployWorkers --> Smoke["Smoke test<br/>health endpoint"]
+    Smoke --> Release["Publish release"]
+    DeployRegistry --> Release
+    Release --> Live(["Live on workers.dev"])
+
+    classDef stage fill:#F5F7FA,stroke:#2E86AB,stroke-width:1px,color:#1F4E79
+    classDef good fill:#E8F5E9,stroke:#2E7D32,stroke-width:1px,color:#1B5E20
+    classDef entry fill:#E8F1F6,stroke:#1F4E79,stroke-width:2px,color:#1F4E79
+
+    class Push entry
+    class Verify,Build stage
+    class DeployWorkers,DeployRegistry,Smoke,Release,Live good

@@ -1,0 +1,20 @@
+flowchart LR
+    Request(["API request"]) --> Validate{"Valid request?"}
+    Validate -->|"no"| Error["400 Bad Request"]
+    Validate -->|"yes"| Platform{"Known platform?"}
+    Platform -->|"no"| Error
+    Platform -->|"yes"| Fetch["Fetch repository tree"]
+    Fetch -->|"network error"| Fail["502 Upstream Error"]
+    Fetch -->|"ok"| Metrics["Compute metrics"]
+    Metrics --> Insights["Derive insights"]
+    Insights --> Render["Render markdown and HTML"]
+    Render --> Cache["Store workflow in cache"]
+    Cache --> Response(["200 OK with report"])
+
+    classDef ok fill:#E8F1F6,stroke:#2E7D32,stroke-width:1px,color:#1F4E79
+    classDef warn fill:#FFF6E5,stroke:#B26A00,stroke-width:1px,color:#7A4A00
+    classDef bad fill:#FDECEC,stroke:#C62828,stroke-width:1px,color:#8B1A1A
+
+    class Response,Render,Cache,Metrics,Insights ok
+    class Validate,Platform warn
+    class Error,Fail bad

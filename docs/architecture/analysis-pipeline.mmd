@@ -1,0 +1,22 @@
+sequenceDiagram
+    autonumber
+    actor User as Developer
+    participant UI as Web Interface
+    participant API as Worker API
+    participant Repo as Repository Host
+    participant Mapper as Repository Mapper
+    participant Analyzer as Code Analyzer
+    participant Doc as DocGenie
+
+    User->>UI: Submit repository URL
+    UI->>API: POST /api/analyze
+    API->>Repo: Fetch metadata and file tree
+    Repo-->>API: Repository payload
+    API->>Mapper: Map repository structure
+    Mapper-->>API: File tree and statistics
+    API->>Analyzer: Build code context graph
+    Analyzer-->>API: Entities and relationships
+    API->>Doc: Generate documentation
+    Doc-->>API: Markdown and HTML
+    API-->>UI: Analysis result and downloads
+    UI-->>User: Rendered report with download buttons
