@@ -907,3 +907,6 @@ worker/.wrangler/
 # exclude the interface source)
 !worker/public/
 !worker/public/**
+
+# The Worker lock file is committed so the CI install is reproducible.
+!worker/package-lock.json
