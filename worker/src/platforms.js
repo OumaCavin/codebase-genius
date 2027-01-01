@@ -16,6 +16,35 @@ const USER_AGENT = "Codebase-Genius-Worker/2.0";
 const MAX_TREE_PAGES = 20;
 
 /**
+ * Maximum number of subrequests a single invocation may make.
+ *
+ * Cloudflare limits the subrequests per invocation, so the pagination loops
+ * have to stay inside this budget.
+ */
+const MAX_SUBREQUESTS = 40;
+
+/**
+ * A counter that tracks the remaining subrequests of the current invocation.
+ */
+function createBudget() {
+  return { remaining: MAX_SUBREQUESTS };
+}
+
+/**
+ * Consume one subrequest from the budget.
+ */
+function useBudget(budget) {
+  if (!budget) {
+    return true;
+  }
+  if (budget.remaining <= 0) {
+    return false;
+  }
+  budget.remaining -= 1;
+  return true;
+}
+
+/**
  * Parse a repository URL into its platform, owner and name.
  *
  * @param {string} repositoryUrl
@@ -134,11 +163,16 @@ function buildCacheKey(url, authorization) {
 /**
  * Perform a JSON request, retrying when the platform rate limits us.
  */
-async function fetchJson(url, init, env) {
+async function fetchJson(url, init, env, options = {}) {
+  const retries = options.retries ?? 2;
+  const budget = options.budget;
   let response = null;
-  let lastError = null;
 
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    if (!useBudget(budget)) {
+      throw new Error("The request budget for this analysis was exhausted.");
+    }
+
     response = await cachedFetch(url, init, env, 600);
     if (response.ok) {
       return response.json();
@@ -146,10 +180,11 @@ async function fetchJson(url, init, env) {
     if (response.status !== 403 && response.status !== 429 && response.status !== 503) {
       break;
     }
-    lastError = new Error(`The platform returned HTTP ${response.status}.`);
-    if (attempt < 2) {
+    if (attempt < retries && !(budget && budget.remaining <= 1)) {
       await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+      continue;
     }
+    break;
   }
 
   const detail = response ? await response.text().catch(() => "") : "";
@@ -202,9 +237,9 @@ async function fetchRawText(url, env) {
   return response.text();
 }
 
-async function loadGitHub(env, owner, name, branch) {
+async function loadGitHub(env, owner, name, branch, budget) {
   const base = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
-  const repo = await fetchJson(base, {}, env);
+  const repo = await fetchJson(base, {}, env, { budget });
 
   const targetBranch = branch || repo.default_branch || "main";
   const warnings = [];
@@ -214,7 +249,8 @@ async function loadGitHub(env, owner, name, branch) {
     const tree = await fetchJson(
       `${base}/git/trees/${encodeURIComponent(targetBranch)}?recursive=1`,
       {},
-      env
+      env,
+      { budget }
     );
     files = (tree.tree || [])
       .filter((entry) => entry.type === "blob")
@@ -227,7 +263,7 @@ async function loadGitHub(env, owner, name, branch) {
 
   let languages = {};
   try {
-    languages = (await fetchJson(`${base}/languages`, {}, env)) || {};
+    languages = (await fetchJson(`${base}/languages`, {}, env, { budget })) || {};
   } catch {
     languages = {};
   }
@@ -259,31 +295,54 @@ async function loadGitHub(env, owner, name, branch) {
   };
 }
 
-async function loadGitLab(env, owner, name, branch) {
+async function loadGitLab(env, owner, name, branch, budget) {
   const projectPath = `${owner}/${name}`;
   const base = `https://gitlab.com/api/v4/projects/${encodeURIComponent(projectPath)}`;
-  const project = await fetchJson(base, {}, env);
+  const project = await fetchJson(base, {}, env, { budget });
 
   const targetBranch = branch || project.default_branch || "main";
   const files = [];
+  const warnings = [];
+  let truncated = false;
 
   for (let page = 1; page <= MAX_TREE_PAGES; page += 1) {
-    const tree = await fetchJson(
-      `${base}/repository/tree?recursive=true&per_page=100&page=${page}&ref=${encodeURIComponent(targetBranch)}`,
-      {},
-      env
-    );
+    if (budget && budget.remaining <= 2) {
+      warnings.push("The file listing was truncated to stay inside the request budget.");
+      break;
+    }
+
+    let tree;
+    try {
+      // The pagination must not retry: a retry per page would exceed the
+      // subrequest budget of a single invocation.
+      tree = await fetchJson(
+        `${base}/repository/tree?recursive=true&per_page=100&page=${page}&ref=${encodeURIComponent(targetBranch)}`,
+        {},
+        env,
+        { budget, retries: 0 }
+      );
+    } catch (error) {
+      warnings.push(`The file listing stopped at page ${page}: ${error.message}`);
+      break;
+    }
+
     if (!Array.isArray(tree) || tree.length === 0) {
       break;
     }
     for (const entry of tree) {
-      if (entry.type === "blob") {
-        files.push({ path: entry.path, size: 0 });
-      }
+      // GitLab returns the directories first, so both kinds of entry have to
+      // be kept for the structure to be complete.
+      files.push({
+        path: entry.path,
+        size: 0,
+        type: entry.type === "tree" ? "directory" : "file",
+      });
     }
     if (tree.length < 100) {
+      truncated = false;
       break;
     }
+    truncated = true;
   }
 
   return {
@@ -305,23 +364,47 @@ async function loadGitLab(env, owner, name, branch) {
       pushedAt: project.last_activity_at || "",
       homepage: project.web_url || "",
       archived: Boolean(project.archived),
-      truncated: files.length >= MAX_TREE_PAGES * 100,
+      truncated,
     },
     files,
-    languages: {},
+    languages: await loadGitLabLanguages(base, env, budget),
+    warnings,
   };
 }
 
-async function loadBitbucket(env, owner, name, branch) {
+/**
+ * Read the language statistics of a GitLab project.
+ */
+async function loadGitLabLanguages(base, env, budget) {
+  try {
+    const languages = await fetchJson(`${base}/languages`, {}, env, { budget });
+    const totals = {};
+    for (const [language, bytes] of Object.entries(languages || {})) {
+      const size = Number(bytes);
+      // Only the numeric language sizes are part of the response.
+      if (Number.isFinite(size)) {
+        totals[language] = Math.round(size);
+      }
+    }
+    return totals;
+  } catch {
+    return {};
+  }
+}
+
+async function loadBitbucket(env, owner, name, branch, budget) {
   const base = `https://api.bitbucket.org/2.0/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
-  const repo = await fetchJson(base, {}, env);
+  const repo = await fetchJson(base, {}, env, { budget });
 
   const targetBranch = branch || repo.mainbranch?.name || "main";
   const files = [];
 
   let url = `${base}/src/?pagelen=100&at=${encodeURIComponent(targetBranch)}`;
   for (let page = 0; page < MAX_TREE_PAGES; page += 1) {
-    const listing = await fetchJson(url, {}, env);
+    if (budget && budget.remaining <= 2) {
+      break;
+    }
+    const listing = await fetchJson(url, {}, env, { budget, retries: 0 });
     for (const entry of listing.values || []) {
       if (entry.type === "commit_file") {
         files.push({ path: entry.path, size: 0 });
@@ -335,7 +418,7 @@ async function loadBitbucket(env, owner, name, branch) {
 
   let languages = {};
   try {
-    languages = (await fetchJson(`${base}/languages`, {}, env)) || {};
+    languages = (await fetchJson(`${base}/languages`, {}, env, { budget })) || {};
   } catch {
     languages = {};
   }
@@ -366,15 +449,16 @@ async function loadBitbucket(env, owner, name, branch) {
   };
 }
 
-async function loadGitee(env, owner, name, branch) {
+async function loadGitee(env, owner, name, branch, budget) {
   const base = `https://gitee.com/api/v5/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
-  const repo = await fetchJson(base, {}, env);
+  const repo = await fetchJson(base, {}, env, { budget });
 
   const targetBranch = branch || repo.default_branch || "master";
   const tree = await fetchJson(
     `${base}/git/trees/${encodeURIComponent(targetBranch)}?recursive=1`,
     {},
-    env
+    env,
+    { budget }
   );
 
   const files = (tree.tree || [])
@@ -417,19 +501,21 @@ export async function loadRepository(repositoryUrl, options = {}) {
   const { platform, owner, name, branch } = parseRepositoryUrl(repositoryUrl);
   const env = options.env || {};
 
+  const budget = createBudget();
+
   let result;
   switch (platform) {
     case "github":
-      result = await loadGitHub(env, owner, name, options.branch || branch);
+      result = await loadGitHub(env, owner, name, options.branch || branch, budget);
       break;
     case "gitlab":
-      result = await loadGitLab(env, owner, name, options.branch || branch);
+      result = await loadGitLab(env, owner, name, options.branch || branch, budget);
       break;
     case "bitbucket":
-      result = await loadBitbucket(env, owner, name, options.branch || branch);
+      result = await loadBitbucket(env, owner, name, options.branch || branch, budget);
       break;
     case "gitee":
-      result = await loadGitee(env, owner, name, options.branch || branch);
+      result = await loadGitee(env, owner, name, options.branch || branch, budget);
       break;
     default:
       throw new Error(`Unsupported platform: ${platform}`);

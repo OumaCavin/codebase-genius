@@ -280,6 +280,18 @@ export function buildDirectoryTree(files, maxDepth = 3) {
       const isLeaf = index === segments.length - 1;
       const path = segments.slice(0, index + 1).join("/");
 
+      if (isLeaf && file.type === "directory") {
+        node.children.push({
+          name: segment,
+          path,
+          type: "directory",
+          children: [],
+          fileCount: 0,
+          size: 0,
+        });
+        return;
+      }
+
       if (isLeaf) {
         node.children.push({
           name: segment,
@@ -356,6 +368,9 @@ export function computeLanguages(files, platformLanguages = {}) {
     }
   } else {
     for (const file of files) {
+      if (file.type === "directory") {
+        continue;
+      }
       const language = LANGUAGE_BY_EXTENSION[extensionOf(file.path)];
       if (!language) {
         continue;
@@ -455,15 +470,19 @@ export async function analyzeRepository(repository, options = {}) {
 
   const languages = computeLanguages(files, repository.languages);
 
-  const sourceFiles = files.filter((file) => {
+  const fileEntries = files.filter((file) => file.type !== "directory");
+  const directoryEntries = files.filter((file) => file.type === "directory");
+
+  const sourceFiles = fileEntries.filter((file) => {
     const extension = extensionOf(file.path);
     return Boolean(LANGUAGE_BY_EXTENSION[extension]) && !NON_SOURCE_EXTENSIONS.has(extension);
   });
-  const totalSize = files.reduce((sum, file) => sum + (file.size || 0), 0);
+  const totalSize = fileEntries.reduce((sum, file) => sum + (file.size || 0), 0);
 
-  const testFiles = paths.filter((path) => TEST_PATTERNS.some((pattern) => pattern.test(path)));
-  const docFiles = paths.filter((path) => DOC_PATTERNS.some((pattern) => pattern.test(path)));
-  const ciFiles = paths.filter((path) => CI_PATTERNS.some((pattern) => pattern.test(path)));
+  const filePaths = fileEntries.map((file) => file.path);
+  const testFiles = filePaths.filter((path) => TEST_PATTERNS.some((pattern) => pattern.test(path)));
+  const docFiles = filePaths.filter((path) => DOC_PATTERNS.some((pattern) => pattern.test(path)));
+  const ciFiles = filePaths.filter((path) => CI_PATTERNS.some((pattern) => pattern.test(path)));
 
   const manifests = paths.filter((path) => MANIFEST_FILES.includes(baseName(path)));
   const entryPoints = paths.filter((path) => {
@@ -492,7 +511,11 @@ export async function analyzeRepository(repository, options = {}) {
     .sort();
 
   const topLevelDirectories = [
-    ...new Set(paths.map((path) => path.split("/")[0]).filter((segment) => !segment.includes("."))),
+    ...new Set(
+      [...filePaths, ...directoryEntries.map((entry) => entry.path)]
+        .map((path) => path.split("/")[0])
+        .filter((segment) => !segment.includes("."))
+    ),
   ].sort();
 
   const documentationScore = scoreDocumentation({
@@ -515,7 +538,8 @@ export async function analyzeRepository(repository, options = {}) {
     url: repository.url,
     metadata: repository.metadata || {},
     metrics: {
-      totalFiles: files.length,
+      totalFiles: fileEntries.length,
+      totalDirectories: directoryEntries.length,
       sourceFiles: sourceFiles.length,
       testFiles: testFiles.length,
       documentationFiles: docFiles.length,
@@ -533,6 +557,7 @@ export async function analyzeRepository(repository, options = {}) {
     manifests,
     entryPoints,
     ciFiles,
+    truncated: Boolean((repository.metadata || {}).truncated),
     testFiles: testFiles.slice(0, 40),
     documentationFiles: docFiles.slice(0, 40),
     frameworks,

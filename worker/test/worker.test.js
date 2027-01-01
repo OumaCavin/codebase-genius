@@ -176,6 +176,58 @@ test("POST /api/analyze returns a complete report", async () => {
   }
 });
 
+test("the GitLab listing keeps the directories and reports a truncated tree", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const target = String(url);
+    if (target.includes("/repository/tree")) {
+      // Every page is full, so the listing never ends on its own.
+      const entries = Array.from({ length: 100 }, (_, index) => ({
+        path: `pkg/dir${index}/file${index}.go`,
+        type: index % 2 === 0 ? "blob" : "tree",
+      }));
+      return Response.json(entries);
+    }
+    if (target.includes("/languages")) {
+      return Response.json({ Go: 4096 });
+    }
+    if (target.includes("gitlab.com/api/v4/projects/team%2Fwidget")) {
+      return Response.json({
+        id: 7,
+        default_branch: "main",
+        star_count: 12,
+        path_with_namespace: "team/widget",
+      });
+    }
+    return new Response("not found", { status: 404 });
+  };
+
+  try {
+    const response = await worker.fetch(
+      request("/api/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repository_url: "https://gitlab.com/team/widget" }),
+      }),
+      {},
+      {}
+    );
+
+    assert.equal(response.status, 200);
+    const payload = await response.json();
+    const result = payload.result;
+
+    assert.equal(result.repository.platform, "gitlab");
+    assert.ok(result.metrics.totalFiles > 0, "the listing must contain files");
+    assert.ok(result.metrics.totalDirectories > 0, "the listing must contain directories");
+    assert.equal(result.truncated, true, "a listing that never ends must be marked truncated");
+    assert.match(result.documentation.markdown, /partial/i);
+    assert.ok(result.languages.some((entry) => entry.language === "Go"));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("a rate limited file tree still returns a partial report", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {

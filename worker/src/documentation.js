@@ -89,6 +89,13 @@ export function buildMarkdown(analysis) {
 
   lines.push("## Repository Statistics");
   lines.push("");
+  if (analysis.truncated) {
+    lines.push(
+      "> The repository is larger than the request budget of a single analysis, so the " +
+        "listing below is partial."
+    );
+    lines.push("");
+  }
   lines.push("| Metric | Value |");
   lines.push("| --- | --- |");
   lines.push(`| Total files | ${metrics.totalFiles} |`);
@@ -102,6 +109,9 @@ export function buildMarkdown(analysis) {
   lines.push(`| Test coverage of files | ${metrics.testRatio}% |`);
   lines.push(`| Documentation score | ${metrics.documentationScore}/100 |`);
   lines.push(`| Complexity estimate | ${(metrics.complexity || {}).level || "unknown"} |`);
+  if (analysis.truncated) {
+    lines.push("| Listing | Partial, the repository is larger than the request budget |");
+  }
   lines.push("");
 
   lines.push("## Language Breakdown");
@@ -296,7 +306,7 @@ export function buildHtml(analysis) {
     .join("");
 
   const statTiles = [
-    ["Files", metrics.totalFiles],
+    ["Files", analysis.truncated ? `${metrics.totalFiles}+` : metrics.totalFiles],
     ["Source files", metrics.sourceFiles],
     ["Languages", metrics.languages],
     ["Test files", metrics.testFiles],
@@ -383,6 +393,12 @@ export function buildHtml(analysis) {
 </header>
 <main>
   <div class="tiles">${statTiles}</div>
+
+  ${
+    analysis.truncated
+      ? `<p class="muted">The repository is larger than the request budget of a single analysis, so the listing is partial.</p>`
+      : ""
+  }
 
   <h2>Language Breakdown</h2>
   <table><thead><tr><th>Language</th><th>Share</th><th>Size</th></tr></thead><tbody>${languageRows}</tbody></table>

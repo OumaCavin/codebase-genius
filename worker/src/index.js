@@ -280,6 +280,7 @@ async function handleAnalyze(request, env) {
           metadata: analysis.metadata,
         },
         metrics: analysis.metrics,
+        truncated: analysis.truncated,
         warnings: analysis.warnings,
         languages: analysis.languages,
         frameworks: analysis.frameworks,

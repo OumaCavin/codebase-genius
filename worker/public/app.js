@@ -234,7 +234,7 @@
       (repository.url || "");
 
     const tiles = [
-      ["Files", metrics.totalFiles],
+      ["Files", result.truncated ? metrics.totalFiles + "+" : metrics.totalFiles],
       ["Source files", metrics.sourceFiles],
       ["Languages", metrics.languages],
       ["Tests", metrics.testFiles],
