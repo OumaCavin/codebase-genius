@@ -14,12 +14,13 @@ https://codebase-genius.cavin-otieno012.workers.dev
 
 | Path | Purpose |
 | --- | --- |
-| `worker/wrangler.toml` | Worker name, compatibility date, assets binding and variables |
+| `worker/wrangler.toml` | Worker name, compatibility date, assets binding, durable object and variables |
 | `worker/src/index.js` | Request router and API endpoints |
 | `worker/src/platforms.js` | Repository adapters for GitHub, GitLab, Bitbucket and Gitee |
 | `worker/src/analysis.js` | Repository metrics, structure and stack detection |
 | `worker/src/documentation.js` | Markdown and HTML report generation |
 | `worker/src/diagrams.js` | Mermaid diagram sources |
+| `worker/src/workflow-store.js` | Durable object that stores the analysis workflows |
 | `worker/public/` | The single page interface |
 
 The worker name in `wrangler.toml` determines the hostname. The `<workers-subdomain>` part comes
@@ -113,6 +114,20 @@ gh workflow run ci.yml --ref main
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `API_BASE_URL` | empty | When set, analysis requests are forwarded to the Python backend instead of the built-in analyzer |
+
+### Durable objects
+
+The generated documentation is kept in a SQLite backed durable object named `WorkflowStore`.
+Worker isolates are ephemeral and are not shared between requests, so the durable object is what
+makes the `/api/status/{id}` and `/api/download/{id}` endpoints reliable. The class is declared in
+`worker/wrangler.toml` and is provisioned automatically when the worker is deployed.
+
+### Rate limits
+
+The platform APIs are rate limited per IP address and Cloudflare shares its egress addresses, so
+the worker caches the platform responses in the edge cache for ten minutes and retries a rate
+limited request before giving up. Adding a `GITHUB_TOKEN` secret raises the limit further and
+allows private repositories.
 
 Edit the value in `worker/wrangler.toml` or override it per deployment:
 
